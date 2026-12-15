@@ -115,6 +115,9 @@ class DirectDriver extends AbstractWebDriver {
       $request = $request->withUri($uri);
     }
 
+    parse_str($uri->getQuery(), $queryParams);
+    $request = $request->withQueryParams($queryParams);
+
     // Use dispatch() if available (Middleland Dispatcher) to reset middleware
     // queue between requests. Fall back to handle() for generic handlers.
     if (method_exists($this->handler, 'dispatch')) {

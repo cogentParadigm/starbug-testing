@@ -33,6 +33,18 @@ class DirectDriverIntegrationTest extends TestCase {
     $this->assertSame('<html><body>Hello</body></html>', $this->driver->getResponseBody());
   }
 
+  public function testQueryParamsFromUrlReachRequestHandler(): void {
+    $this->driver->get('quote?options%5Bwidth%5D=2');
+
+    $this->assertSame(['options' => ['width' => '2']], $this->handler->requests[0]->getQueryParams());
+  }
+
+  public function testQueryParamsFromGetDataReachRequestHandler(): void {
+    $this->driver->request('GET', 'quote', ['options' => ['width' => 2]]);
+
+    $this->assertSame(['options' => ['width' => '2']], $this->handler->requests[0]->getQueryParams());
+  }
+
   public function testFilterWorksAfterRequest(): void {
     $this->handler->responseBody = '<html><body><div class="msg">Hello</div></body></html>';
     $this->driver->get('page');
