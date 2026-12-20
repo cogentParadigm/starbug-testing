@@ -91,7 +91,8 @@ trait WebAssertions {
    * @param array  $expected List of expected header text strings.
    */
   protected function assertTableColumns(string $selector, array $expected): void {
-    $headers = $this->getDriver()->filter("{$selector} th");
+    $selectors = array_map(fn($part) => trim($part) . " th", explode(",", $selector));
+    $headers = $this->getDriver()->filter(implode(", ", $selectors));
     $actual = [];
     foreach ($headers as $node) {
       $actual[] = trim($node->textContent);
