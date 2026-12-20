@@ -59,36 +59,10 @@ trait ContainerBindings {
         $container->set($interface, $container->get($bind->implementation));
       }
 
-      // Invalidate cached objects whose constructors (directly) accept any
-      // of the bound interfaces so that injectOn creates fresh instances.
-      $currentEntries = $resolvedProp->getValue($container);
+      // Invalidate cached objects whose constructors (directly or transitively)
+      // accept any of the bound interfaces so injectOn creates fresh instances.
       $boundInterfaces = array_map(fn($b) => $b->interface, $binds);
-      foreach ($originalEntries as $name => $value) {
-        if ($value instanceof Container || !is_object($value)) {
-          continue;
-        }
-        $rc = new ReflectionClass(get_class($value));
-        $constructor = $rc->getConstructor();
-        if (!$constructor) {
-          continue;
-        }
-        foreach ($constructor->getParameters() as $param) {
-          $type = $param->getType();
-          if ($type instanceof ReflectionNamedType && !$type->isBuiltin() && in_array($type->getName(), $boundInterfaces, true)) {
-            unset($currentEntries[$name]);
-            break;
-          }
-          if ($type instanceof ReflectionUnionType || $type instanceof ReflectionIntersectionType) {
-            foreach ($type->getTypes() as $innerType) {
-              if ($innerType instanceof ReflectionNamedType && !$innerType->isBuiltin() && in_array($innerType->getName(), $boundInterfaces, true)) {
-                unset($currentEntries[$name]);
-                break 2;
-              }
-            }
-          }
-        }
-      }
-      $resolvedProp->setValue($container, $currentEntries);
+      $this->invalidateDependents($container, $boundInterfaces);
     }
 
     $container->injectOn($this);
@@ -118,6 +92,49 @@ trait ContainerBindings {
     }
 
     $resolvedProp->setValue($container, $resolvedEntries);
+    $this->invalidateDependents($container, array_keys($this->bindRestorations));
     $this->bindRestorations = [];
+  }
+
+  private function invalidateDependents(Container $container, array $boundInterfaces): void {
+    $resolvedProp = new ReflectionProperty($container, 'resolvedEntries');
+    $resolvedProp->setAccessible(true);
+    $entries = $resolvedProp->getValue($container);
+    $invalid = array_fill_keys($boundInterfaces, true);
+
+    do {
+      $changed = false;
+      foreach ($entries as $name => $value) {
+        if (isset($invalid[$name]) || $value instanceof Container || !is_object($value)) {
+          continue;
+        }
+        $rc = new ReflectionClass(get_class($value));
+        $constructor = $rc->getConstructor();
+        if (!$constructor) {
+          continue;
+        }
+        foreach ($constructor->getParameters() as $param) {
+          $type = $param->getType();
+          if ($type instanceof ReflectionNamedType && !$type->isBuiltin() && isset($invalid[$type->getName()])) {
+            unset($entries[$name]);
+            $invalid[$name] = true;
+            $changed = true;
+            break;
+          }
+          if ($type instanceof ReflectionUnionType || $type instanceof ReflectionIntersectionType) {
+            foreach ($type->getTypes() as $innerType) {
+              if ($innerType instanceof ReflectionNamedType && !$innerType->isBuiltin() && isset($invalid[$innerType->getName()])) {
+                unset($entries[$name]);
+                $invalid[$name] = true;
+                $changed = true;
+                break 2;
+              }
+            }
+          }
+        }
+      }
+    } while ($changed);
+
+    $resolvedProp->setValue($container, $entries);
   }
 }
